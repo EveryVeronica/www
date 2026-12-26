@@ -4,10 +4,10 @@ import logo from '../assets/images/logo.jpg';
 
 const navLinks = [
   { to: '/', label: 'หน้าแรก' },
-  { to: '/about', label: 'เกี่ยวกับเรา' },
+  { to: '/community-role', label: 'ผลิตภัณฑ์และโซลูชัน' },
+  { to: '/orbit-map', label: 'ระบบ Orbit-Map' },
   { to: '/vision', label: 'วิสัยทัศน์' },
-  { to: '/community-role', label: 'นวัตกรรม' },
-  { to: '/orbit-map', label: 'เชื่อมกับเทคโนโลยี' },
+  { to: '/about', label: 'เกี่ยวกับเรา & ทีมงาน' },
 ];
 
 export default function Navbar() {
@@ -15,57 +15,72 @@ export default function Navbar() {
   const { pathname } = useLocation();
 
   return (
-    <nav className="sticky top-0 z-40 bg-[#0b2a1c]/95 backdrop-blur-md text-white border-b border-emerald-400/15 shadow-lg">
+    <nav className="sticky top-0 z-40 bg-[#081b12]/95 backdrop-blur-md text-white border-b border-white/10 shadow-lg">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16 sm:h-[72px]">
           {/* Brand */}
           <Link
             to="/"
             onClick={() => setIsOpen(false)}
-            className="flex items-center gap-3 group"
+            className="flex items-center gap-3 group shrink-0"
           >
             <img
               src={logo}
               alt="Elephant Guard Logo"
-              className="h-10 w-10 sm:h-11 sm:w-11 rounded-lg object-cover ring-1 ring-emerald-300/30 shadow-md transition-transform duration-200 group-hover:scale-105"
+              className="h-10 w-10 sm:h-11 sm:w-11 rounded-lg object-cover ring-1 ring-[#d8a359]/45 shadow-md transition-transform duration-200 group-hover:scale-105"
             />
             <div className="flex flex-col">
               <span className="text-lg sm:text-xl font-bold tracking-tight text-white leading-none">
                 Elephant Guard
               </span>
-              <span className="text-[11px] text-emerald-200/80 font-normal mt-0.5 hidden sm:block">
-                ร่วมแก้ปัญหาช้างกับคน เพื่ออนาคตที่ยั่งยืน
+              <span className="text-[11px] text-[#e5b775] font-normal mt-0.5 hidden sm:block">
+                Smart Wildlife Early Warning &amp; 3D GIS
               </span>
             </div>
           </Link>
 
           {/* Desktop menu */}
-          <ul className="hidden md:flex items-center gap-1.5">
-            {navLinks.map((item) => {
-              const isActive = pathname === item.to;
-              return (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
-                      isActive
-                        ? 'bg-emerald-500/20 text-emerald-200 shadow-inner ring-1 ring-emerald-400/30'
-                        : 'text-emerald-50/85 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="hidden lg:flex items-center gap-1">
+            <ul className="flex items-center gap-1">
+              {navLinks.map((item) => {
+                const isActive =
+                  pathname === item.to ||
+                  (item.to === '/community-role' && pathname === '/products');
+                return (
+                  <li key={item.to}>
+                    <Link
+                      to={item.to}
+                      className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
+                        isActive
+                          ? 'bg-white/10 text-[#e5b775]'
+                          : 'text-slate-200 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <Link
+              to="/contact"
+              className={`ml-3 px-4 py-2 rounded-xl text-sm font-bold transition ${
+                pathname === '/contact'
+                  ? 'bg-[#e5b775] text-[#081911]'
+                  : 'eg-btn-brass shadow'
+              }`}
+            >
+              ขอใบเสนอราคา
+            </Link>
+          </div>
 
           {/* Mobile menu button */}
           <button
             type="button"
             aria-label="เปิดเมนูนำทาง"
             aria-expanded={isOpen}
-            className="md:hidden p-2 rounded-lg text-emerald-100 hover:bg-white/10 focus:outline-none cursor-pointer"
+            className="lg:hidden p-2 rounded-lg text-slate-100 hover:bg-white/10 focus:outline-none cursor-pointer"
             onClick={() => setIsOpen(!isOpen)}
           >
             <svg
@@ -87,7 +102,7 @@ export default function Navbar() {
 
       {/* Mobile menu */}
       {isOpen && (
-        <div className="md:hidden border-t border-emerald-400/15 bg-[#082015]/98 px-4 py-3">
+        <div className="lg:hidden border-t border-white/10 bg-[#07170f] px-4 py-3 space-y-2">
           <ul className="space-y-1">
             {navLinks.map((item) => {
               const isActive = pathname === item.to;
@@ -98,8 +113,8 @@ export default function Navbar() {
                     onClick={() => setIsOpen(false)}
                     className={`block px-4 py-2.5 rounded-lg text-sm font-medium transition ${
                       isActive
-                        ? 'bg-emerald-500/20 text-emerald-200'
-                        : 'text-emerald-50/90 hover:bg-white/10 hover:text-white'
+                        ? 'bg-white/10 text-[#e5b775]'
+                        : 'text-slate-200 hover:bg-white/5 hover:text-white'
                     }`}
                   >
                     {item.label}
@@ -108,6 +123,13 @@ export default function Navbar() {
               );
             })}
           </ul>
+          <Link
+            to="/contact"
+            onClick={() => setIsOpen(false)}
+            className="block w-full text-center py-2.5 rounded-xl eg-btn-brass font-bold text-sm"
+          >
+            ขอใบเสนอราคา / นัดสาธิตระบบ
+          </Link>
         </div>
       )}
     </nav>

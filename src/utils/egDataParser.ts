@@ -578,3 +578,52 @@ export function formatAreaRai(rai?: number): string {
   if (rai == null || !Number.isFinite(rai)) return '-';
   return `${rai.toLocaleString('th-TH', { maximumFractionDigits: 2 })} ไร่`;
 }
+
+export function exportEGDatasetCSV(dataset: EGDataset): void {
+  const headers = [
+    'รหัสแปลง (plot_id)',
+    'ชื่อแปลง/พืชผล',
+    'ชื่อเจ้าของ',
+    'พื้นที่ (ไร่)',
+    'พื้นที่ (ตร.ม.)',
+    'ความเสียหาย',
+    'หน่วยความเสียหาย',
+    'จำนวนภาพถ่าย (ภาพ)',
+    'เวลาอัปเดตล่าสุด',
+  ];
+
+  const escapeCsv = (val: unknown): string => {
+    const str = val == null ? '' : String(val);
+    if (/[",\n]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const rows = dataset.plots.map((p) => {
+    const owner = [p.owner_first, p.owner_last].filter(Boolean).join(' ') || '-';
+    return [
+      p.plot_id,
+      p.name,
+      owner,
+      p.area_rai != null ? p.area_rai.toFixed(2) : '',
+      p.area_m2 != null ? p.area_m2.toFixed(1) : '',
+      p.damage ?? 0,
+      p.damage_unit || 'ไร่',
+      p.photo_count,
+      formatThaiDate(p.updated_ms),
+    ]
+      .map(escapeCsv)
+      .join(',');
+  });
+
+  // Prepend UTF-8 BOM so Microsoft Excel renders Thai characters cleanly
+  const csvContent = '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows].join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `elephant-guard-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}

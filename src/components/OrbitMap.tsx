@@ -9,15 +9,23 @@ import {
   EGPlot,
   LegacyMarkerData,
   PhotoLocationGroup,
+  exportEGDatasetCSV,
   formatAreaRai,
   formatThaiDate,
   groupPhotosByLocation,
   parseEGFile,
   revokeEGDatasetUrls,
 } from '../utils/egDataParser';
+import {
+  PERIMETER_SENSOR_NODES,
+  SensorNodeInfo,
+  createDemoEGDataset,
+} from '../utils/egDemoData';
 
 mapboxgl.accessToken =
   'pk.eyJ1IjoidmVyb25pY2EwMSIsImEiOiJjbWhheDM4dXEwOXRhMmtvYXVrcDU4Y3I4In0.5DFxKBnJwZFbDe4KeFb1XA';
+
+const HQ_CENTER: [number, number] = [99.4377, 15.4526];
 
 const BASE_AREA_COORDINATES: [number, number][] = [
   [99.44171944273307, 15.434479276914814],
@@ -156,16 +164,22 @@ const OrbitMap: React.FC = () => {
   const drawRef = useRef<MapboxDraw | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const photoMarkersRef = useRef<mapboxgl.Marker[]>([]);
+  const sensorMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const legacyMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [mapLoaded, setMapLoaded] = useState(false);
+  const [is3DView, setIs3DView] = useState(true);
   const [savedGeoJSON, setSavedGeoJSON] = useState<string | null>(null);
   const [dataset, setDataset] = useState<EGDataset | null>(null);
   const [selectedPlotId, setSelectedPlotId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'plots' | 'photos'>('plots');
+  const [activeTab, setActiveTab] = useState<'plots' | 'photos' | 'sensors'>('plots');
   const [activePhotoSet, setActivePhotoSet] = useState<EGPhoto[]>([]);
   const [activePhotoIndex, setActivePhotoIndex] = useState<number>(0);
+
+  // Sensor simulation state
+  const [showSensors, setShowSensors] = useState(true);
+  const [alertNodeId, setAlertNodeId] = useState<string | null>(null);
 
   const [showPlots, setShowPlots] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
@@ -190,6 +204,16 @@ const OrbitMap: React.FC = () => {
     return dataset.plots.reduce((sum, p) => sum + (p.area_rai ?? 0), 0);
   }, [dataset]);
 
+  const totalDamageRai = useMemo(() => {
+    if (!dataset) return 0;
+    return dataset.plots.reduce((sum, p) => sum + (p.damage ?? 0), 0);
+  }, [dataset]);
+
+  const alertNode = useMemo<SensorNodeInfo | null>(
+    () => PERIMETER_SENSOR_NODES.find((n) => n.id === alertNodeId) ?? null,
+    [alertNodeId]
+  );
+
   const displayedPhotos = activePhotoSet.length > 0 ? activePhotoSet : dataset?.photos ?? [];
   const activePhoto = displayedPhotos[activePhotoIndex] ?? null;
 
@@ -209,11 +233,11 @@ const OrbitMap: React.FC = () => {
     const map = new mapboxgl.Map({
       container: mapContainer.current,
       style: 'mapbox://styles/mapbox/satellite-v9',
-      center: [99.4377, 15.4526],
-      zoom: 14,
+      center: HQ_CENTER,
+      zoom: 13.8,
       maxZoom: 18,
-      pitch: 45,
-      bearing: -20,
+      pitch: 48,
+      bearing: -18,
       antialias: true,
       attributionControl: false,
     });
@@ -221,7 +245,6 @@ const OrbitMap: React.FC = () => {
     mapRef.current = map;
     map.addControl(new mapboxgl.NavigationControl(), 'top-right');
 
-    // Automatically resize map whenever docked sidebar collapses/expands or window resizes
     const resizeObserver = new ResizeObserver(() => {
       map.resize();
     });
@@ -235,7 +258,7 @@ const OrbitMap: React.FC = () => {
         tileSize: 512,
         maxzoom: 16,
       });
-      map.setTerrain({ source: 'mapbox-dem', exaggeration: 1 });
+      map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.1 });
 
       map.setLight({
         anchor: 'map',
@@ -262,7 +285,7 @@ const OrbitMap: React.FC = () => {
         type: 'fill',
         source: 'maine',
         paint: {
-          'fill-color': 'rgba(238, 255, 0, 0.12)',
+          'fill-color': 'rgba(216, 163, 89, 0.10)',
         },
       });
 
@@ -277,15 +300,22 @@ const OrbitMap: React.FC = () => {
         },
       });
 
-      // Default station marker
-      new mapboxgl.Marker({ color: '#15ff00' })
-        .setLngLat([99.43807400871279, 15.452610873330363])
-        .setPopup(
-          new mapboxgl.Popup({ offset: 30 }).setHTML(
-            '<div style="color:#111;font-size:13px;"><strong>ID: 01</strong><br/>สถานะ: ออนไลน์</div>'
-          )
-        )
-        .addTo(map);
+      // Simulated RF Signal Link line source (Node -> Server EG-02)
+      map.addSource('eg-rf-link', {
+        type: 'geojson',
+        data: EMPTY_FC,
+      });
+
+      map.addLayer({
+        id: 'eg-rf-link-line',
+        type: 'line',
+        source: 'eg-rf-link',
+        paint: {
+          'line-color': '#ef4444',
+          'line-width': 3,
+          'line-dasharray': [2, 2],
+        },
+      });
 
       // Imported Elephant Guard Plots source & layers
       map.addSource('eg-plots', {
@@ -319,7 +349,7 @@ const OrbitMap: React.FC = () => {
         source: 'eg-plots',
         layout: {
           'text-field': ['get', 'name'],
-          'text-size': 14,
+          'text-size': 13,
           'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
           'text-anchor': 'center',
           'text-allow-overlap': false,
@@ -378,6 +408,8 @@ const OrbitMap: React.FC = () => {
       resizeObserver.disconnect();
       photoMarkersRef.current.forEach((m) => m.remove());
       photoMarkersRef.current = [];
+      sensorMarkersRef.current.forEach((m) => m.remove());
+      sensorMarkersRef.current = [];
       legacyMarkersRef.current.forEach((m) => m.remove());
       legacyMarkersRef.current = [];
       map.remove();
@@ -385,18 +417,17 @@ const OrbitMap: React.FC = () => {
     };
   }, []);
 
-  // Sync imported plots GeoJSON to Mapbox source
+  // Sync imported plots GeoJSON
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoaded) return;
-
     const source = map.getSource('eg-plots') as mapboxgl.GeoJSONSource | undefined;
     if (source) {
       source.setData(dataset ? dataset.plotsGeoJSON : EMPTY_FC);
     }
   }, [dataset, mapLoaded]);
 
-  // Highlight selected plot on map
+  // Highlight selected plot
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoaded) return;
@@ -421,17 +452,15 @@ const OrbitMap: React.FC = () => {
     }
   }, [selectedPlotId, mapLoaded]);
 
-  // Layer visibility toggles
+  // Layer visibility
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoaded) return;
-
     const setVis = (id: string, visible: boolean) => {
       if (map.getLayer(id)) {
         map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
       }
     };
-
     setVis('eg-plots-fill', showPlots);
     setVis('eg-plots-outline', showPlots);
     setVis('eg-plots-labels', showPlots && showLabels);
@@ -439,7 +468,94 @@ const OrbitMap: React.FC = () => {
     setVis('maine-outline', showBaseArea);
   }, [showPlots, showLabels, showBaseArea, mapLoaded]);
 
-  // Render grouped photo markers on the map
+  // Render Perimeter Sensor Nodes & RF Alert Vector
+  useEffect(() => {
+    const map = mapRef.current;
+    sensorMarkersRef.current.forEach((m) => m.remove());
+    sensorMarkersRef.current = [];
+
+    if (!map || !mapLoaded) return;
+
+    const rfSource = map.getSource('eg-rf-link') as mapboxgl.GeoJSONSource | undefined;
+    const serverNode = PERIMETER_SENSOR_NODES.find((n) => n.isServer);
+
+    if (rfSource) {
+      if (showSensors && alertNode && serverNode && !alertNode.isServer) {
+        rfSource.setData({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [alertNode.lng, alertNode.lat],
+                  [serverNode.lng, serverNode.lat],
+                ],
+              },
+              properties: {},
+            },
+          ],
+        });
+      } else {
+        rfSource.setData(EMPTY_FC);
+      }
+    }
+
+    if (!showSensors) return;
+
+    for (const node of PERIMETER_SENSOR_NODES) {
+      const isTriggered = node.id === alertNodeId;
+      const isServerAlert = node.isServer && Boolean(alertNodeId);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.title = `${node.code}: ${node.name}`;
+      btn.style.display = 'flex';
+      btn.style.alignItems = 'center';
+      btn.style.gap = '4px';
+      btn.style.padding = node.isServer ? '4px 8px' : '3px 7px';
+      btn.style.borderRadius = '9999px';
+      btn.style.fontFamily = 'JetBrains Mono, monospace';
+      btn.style.fontSize = '10px';
+      btn.style.fontWeight = '700';
+      btn.style.cursor = 'pointer';
+      btn.style.boxShadow = '0 4px 10px rgba(0,0,0,0.55)';
+
+      if (isTriggered || isServerAlert) {
+        btn.style.background = '#dc2626';
+        btn.style.color = '#ffffff';
+        btn.style.border = '2px solid #fecaca';
+      } else if (node.isServer) {
+        btn.style.background = '#d8a359';
+        btn.style.color = '#081911';
+        btn.style.border = '2px solid #ffffff';
+      } else {
+        btn.style.background = '#092216';
+        btn.style.color = '#86efac';
+        btn.style.border = '1.5px solid #22c55e';
+      }
+
+      btn.textContent = node.code;
+
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        setActiveTab('sensors');
+        setSidebarOpen(true);
+        if (!node.isServer) {
+          setAlertNodeId((prev) => (prev === node.id ? null : node.id));
+        }
+        map.flyTo({ center: [node.lng, node.lat], zoom: 15.2, duration: 750 });
+      });
+
+      const marker = new mapboxgl.Marker({ element: btn })
+        .setLngLat([node.lng, node.lat])
+        .addTo(map);
+      sensorMarkersRef.current.push(marker);
+    }
+  }, [showSensors, alertNodeId, alertNode, mapLoaded]);
+
+  // Render grouped photo markers
   useEffect(() => {
     const map = mapRef.current;
     photoMarkersRef.current.forEach((m) => m.remove());
@@ -526,11 +642,70 @@ const OrbitMap: React.FC = () => {
     const map = mapRef.current;
     if (!map || !bounds) return;
     map.fitBounds(bounds, {
-      padding: 50,
+      padding: 55,
       maxZoom: 16,
       duration: 850,
     });
   }, []);
+
+  const toggle3DMode = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const next = !is3DView;
+    setIs3DView(next);
+    if (next) {
+      map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.1 });
+      map.easeTo({ pitch: 48, bearing: -18, duration: 700 });
+    } else {
+      map.setTerrain(null);
+      map.easeTo({ pitch: 0, bearing: 0, duration: 700 });
+    }
+  };
+
+  const resetToHQ = () => {
+    mapRef.current?.flyTo({
+      center: HQ_CENTER,
+      zoom: 13.8,
+      pitch: is3DView ? 48 : 0,
+      bearing: is3DView ? -18 : 0,
+      duration: 800,
+    });
+  };
+
+  const handleLoadDemoDataset = () => {
+    revokeEGDatasetUrls(datasetRef.current);
+    const demo = createDemoEGDataset();
+    setDataset(demo);
+    setSelectedPlotId(demo.plots[0]?.plot_id ?? null);
+    setActivePhotoSet(demo.photos);
+    setActivePhotoIndex(0);
+    setActiveTab('plots');
+    setShowPlots(true);
+    setShowPhotos(true);
+    setSidebarOpen(true);
+    fitToBounds(demo.bounds);
+    setStatusMessage({
+      type: 'success',
+      text: 'โหลดข้อมูลสาธิต 3 แปลงเกษตร พร้อมตัวอย่างรายงานภาพถ่าย A4 เรียบร้อย',
+    });
+  };
+
+  const handleTriggerAlertDemo = (nodeId = 'node-03') => {
+    const target = PERIMETER_SENSOR_NODES.find((n) => n.id === nodeId);
+    setShowSensors(true);
+    setAlertNodeId(nodeId);
+    setActiveTab('sensors');
+    setSidebarOpen(true);
+    if (target) {
+      mapRef.current?.flyTo({
+        center: [target.lng, target.lat],
+        zoom: 14.7,
+        pitch: 54,
+        bearing: -28,
+        duration: 900,
+      });
+    }
+  };
 
   const handleImportFile = useCallback(
     async (file: File) => {
@@ -622,7 +797,7 @@ const OrbitMap: React.FC = () => {
     setActivePhotoSet([]);
     setActivePhotoIndex(0);
     setActiveTab('plots');
-    setStatusMessage({ type: 'info', text: 'ล้างข้อมูลที่นำเข้าแล้ว' });
+    setStatusMessage({ type: 'info', text: 'ล้างข้อมูลแปลงที่นำเข้าแล้ว' });
   };
 
   const handleSelectPlot = (plot: EGPlot) => {
@@ -717,34 +892,25 @@ const OrbitMap: React.FC = () => {
         data-testid="eg-file-input"
       />
 
-      {/* Docked Left Panel (never floats over the map) */}
+      {/* DOCKED LEFT COMMAND PANEL */}
       {sidebarOpen ? (
-        <aside className="w-full lg:w-[330px] xl:w-[360px] shrink-0 max-h-[44vh] lg:max-h-none lg:h-full bg-[#071810] text-slate-100 border-b lg:border-b-0 lg:border-r border-emerald-400/15 flex flex-col overflow-hidden">
-          {/* Compact Action Bar */}
-          <div className="p-2.5 bg-[#0a2117] border-b border-emerald-400/15 flex items-center gap-1.5">
+        <aside className="w-full lg:w-[350px] xl:w-[375px] shrink-0 max-h-[45vh] lg:max-h-none lg:h-full bg-[#071810] text-slate-100 border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col overflow-hidden">
+          {/* Primary Action Bar */}
+          <div className="p-2.5 bg-[#0a2117] border-b border-white/10 flex items-center gap-1.5">
             <button
               type="button"
               disabled={isLoading}
               onClick={() => fileInputRef.current?.click()}
-              className="flex-1 py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1 py-2 px-3 rounded-lg eg-btn-brass disabled:opacity-60 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span>{isLoading ? '⏳' : '📂'}</span>
-              <span>{isLoading ? 'กำลังอ่านไฟล์...' : 'นำเข้าข้อมูล (.zip / .geojson)'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={!savedGeoJSON && !dataset}
-              onClick={downloadGeoJSON}
-              title="ดาวน์โหลด GeoJSON"
-              className="p-2 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-35 text-emerald-300 border border-white/10 cursor-pointer text-sm"
-            >
-              💾
+              <span>{isLoading ? 'กำลังอ่านไฟล์...' : 'นำเข้าไฟล์ EG-DATA (.zip)'}</span>
             </button>
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
               title="พับแถบด้านข้างเพื่อดูแผนที่เต็มจอ"
-              className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 cursor-pointer text-xs"
+              className="px-2.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 cursor-pointer text-xs"
             >
               ◀
             </button>
@@ -765,205 +931,295 @@ const OrbitMap: React.FC = () => {
             </div>
           )}
 
-          {/* Dataset Controls & Tabs */}
-          {dataset ? (
-            <>
-              <div className="px-3 py-2.5 bg-[#091d14] border-b border-white/10 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-emerald-300 truncate" title={dataset.sourceName}>
-                    📦 {dataset.sourceName}
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {dataset.bounds && (
-                      <button
-                        type="button"
-                        onClick={() => fitToBounds(dataset.bounds)}
-                        className="text-slate-300 hover:text-white cursor-pointer"
-                        title="ซูมดูข้อมูลทั้งหมด"
-                      >
-                        🎯 ซูมทั้งหมด
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleClearImported}
-                      className="text-rose-300 hover:text-rose-200 cursor-pointer"
-                    >
-                      ล้าง
-                    </button>
-                  </div>
-                </div>
+          {/* Layer Chips Strip */}
+          <div className="px-3 py-2 bg-[#081b12] border-b border-white/10 flex flex-wrap items-center gap-1.5">
+            <LayerChip
+              label="โหนดเสาเชือก"
+              checked={showSensors}
+              onToggle={() => setShowSensors((v) => !v)}
+            />
+            <LayerChip
+              label="ขอบเขตชุมชน"
+              checked={showBaseArea}
+              onToggle={() => setShowBaseArea((v) => !v)}
+            />
+            {dataset && (
+              <>
+                <LayerChip
+                  label="แปลงเกษตร"
+                  checked={showPlots}
+                  onToggle={() => setShowPlots((v) => !v)}
+                />
+                <LayerChip
+                  label="จุดถ่ายภาพ"
+                  checked={showPhotos}
+                  onToggle={() => setShowPhotos((v) => !v)}
+                />
+                <LayerChip
+                  label="ชื่อแปลง"
+                  checked={showLabels}
+                  onToggle={() => setShowLabels((v) => !v)}
+                />
+              </>
+            )}
+          </div>
 
-                {/* Inline Stats */}
-                <div className="flex items-center justify-between text-xs text-slate-300 bg-black/25 rounded-md px-2.5 py-1.5">
-                  <span>
-                    <strong className="text-white">{dataset.plots.length}</strong> แปลง
-                  </span>
-                  <span className="text-white/20">|</span>
-                  <span>
-                    <strong className="text-amber-300">{dataset.photos.length}</strong> ภาพ
-                  </span>
-                  <span className="text-white/20">|</span>
-                  <span>
-                    <strong className="text-sky-300">
-                      {totalAreaRai.toLocaleString('th-TH', { maximumFractionDigits: 1 })}
-                    </strong>{' '}
-                    ไร่
-                  </span>
-                </div>
+          {/* Workspace Mode Tabs */}
+          <div className="grid grid-cols-3 border-b border-white/10 text-xs font-semibold bg-[#06150e]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('plots')}
+              className={`py-2 text-center transition cursor-pointer border-b-2 ${
+                activeTab === 'plots'
+                  ? 'border-[#d8a359] text-[#e5b775] bg-white/[0.04]'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              แปลงเกษตร {dataset ? `(${dataset.plots.length})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (dataset && activePhotoSet.length === 0) {
+                  setActivePhotoSet(dataset.photos);
+                  setActivePhotoIndex(0);
+                }
+                setActiveTab('photos');
+              }}
+              className={`py-2 text-center transition cursor-pointer border-b-2 ${
+                activeTab === 'photos'
+                  ? 'border-[#d8a359] text-[#e5b775] bg-white/[0.04]'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              ใบรายงาน {dataset ? `(${dataset.photos.length})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('sensors')}
+              className={`py-2 text-center transition cursor-pointer border-b-2 ${
+                activeTab === 'sensors'
+                  ? 'border-red-400 text-red-200 bg-red-500/10'
+                  : alertNodeId
+                  ? 'border-transparent text-red-300 font-bold'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              โหนดเตือนภัย (5)
+            </button>
+          </div>
 
-                {/* Inline Layer Chips */}
-                <div className="flex flex-wrap gap-1.5">
-                  <LayerChip
-                    label="แปลง"
-                    checked={showPlots}
-                    onToggle={() => setShowPlots((v) => !v)}
-                  />
-                  <LayerChip
-                    label="ภาพ"
-                    checked={showPhotos}
-                    onToggle={() => setShowPhotos((v) => !v)}
-                  />
-                  <LayerChip
-                    label="ชื่อแปลง"
-                    checked={showLabels}
-                    onToggle={() => setShowLabels((v) => !v)}
-                  />
-                  <LayerChip
-                    label="ขอบเขตเดิม"
-                    checked={showBaseArea}
-                    onToggle={() => setShowBaseArea((v) => !v)}
-                  />
-                </div>
-              </div>
+          {/* TAB BODY */}
+          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+            {/* TAB 1: PLOTS */}
+            {activeTab === 'plots' && (
+              <>
+                {dataset ? (
+                  <div className="space-y-2.5">
+                    {/* Dataset Summary Card */}
+                    <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span
+                          className="font-semibold text-[#e5b775] truncate"
+                          title={dataset.sourceName}
+                        >
+                          📦 {dataset.sourceName}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {dataset.bounds && (
+                            <button
+                              type="button"
+                              onClick={() => fitToBounds(dataset.bounds)}
+                              className="text-emerald-300 hover:underline cursor-pointer"
+                            >
+                              ซูมดูทั้งหมด
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleClearImported}
+                            className="text-rose-300 hover:underline cursor-pointer"
+                          >
+                            ล้าง
+                          </button>
+                        </div>
+                      </div>
 
-              {/* Tabs: Plots / Photos */}
-              <div className="grid grid-cols-2 border-b border-white/10 text-xs font-semibold bg-[#06150e]">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('plots')}
-                  className={`py-2 text-center transition cursor-pointer border-b-2 ${
-                    activeTab === 'plots'
-                      ? 'border-emerald-400 text-emerald-200 bg-emerald-500/10'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  รายการแปลง ({dataset.plots.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activePhotoSet.length === 0) {
-                      setActivePhotoSet(dataset.photos);
-                      setActivePhotoIndex(0);
-                    }
-                    setActiveTab('photos');
-                  }}
-                  className={`py-2 text-center transition cursor-pointer border-b-2 ${
-                    activeTab === 'photos'
-                      ? 'border-amber-400 text-amber-200 bg-amber-500/10'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  ภาพถ่าย ({dataset.photos.length})
-                </button>
-              </div>
-
-              {/* Tab Content */}
-              <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                {activeTab === 'plots' ? (
-                  dataset.plots.map((plot) => {
-                    const isSelected = plot.plot_id === selectedPlotId;
-                    const ownerName = [plot.owner_first, plot.owner_last]
-                      .filter(Boolean)
-                      .join(' ');
-                    return (
-                      <div
-                        key={plot.plot_id}
-                        onClick={() => handleSelectPlot(plot)}
-                        className={`rounded-lg border p-2.5 cursor-pointer transition ${
-                          isSelected
-                            ? 'bg-emerald-950/70 border-emerald-400/70'
-                            : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.06]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-3 h-3 rounded-sm shrink-0 border border-white/40"
-                              style={{ backgroundColor: plot.color }}
-                            />
-                            <span className="font-bold text-sm text-white truncate">
-                              {plot.name}
-                            </span>
+                      <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
+                        <div className="bg-black/30 rounded-lg py-1.5 px-1">
+                          <div className="font-mono font-bold text-white">
+                            {dataset.plots.length}
                           </div>
-                          {plot.photo_count > 0 && (
-                            <span className="text-[11px] text-amber-300 shrink-0">
-                              📷 {plot.photo_count}
-                            </span>
-                          )}
+                          <div className="text-[10px] text-slate-400">แปลงทั้งหมด</div>
                         </div>
-
-                        <div className="mt-1 text-xs text-slate-300 space-y-0.5">
-                          {ownerName && <div>เจ้าของ: {ownerName}</div>}
-                          <div>พื้นที่: {formatAreaRai(plot.area_rai)}</div>
-                          {plot.damage != null && (
-                            <div className="text-rose-300 font-medium">
-                              ความเสียหาย: {plot.damage} {plot.damage_unit || ''}
-                            </div>
-                          )}
+                        <div className="bg-black/30 rounded-lg py-1.5 px-1">
+                          <div className="font-mono font-bold text-emerald-300">
+                            {totalAreaRai.toLocaleString('th-TH', { maximumFractionDigits: 1 })}
+                          </div>
+                          <div className="text-[10px] text-slate-400">พื้นที่รวม (ไร่)</div>
                         </div>
+                        <div className="bg-black/30 rounded-lg py-1.5 px-1">
+                          <div className="font-mono font-bold text-rose-300">
+                            {totalDamageRai.toLocaleString('th-TH', { maximumFractionDigits: 1 })}
+                          </div>
+                          <div className="text-[10px] text-slate-400">เสียหาย (ไร่)</div>
+                        </div>
+                      </div>
 
-                        {isSelected && (
-                          <div className="mt-2 pt-2 border-t border-white/10 space-y-2">
-                            <div className="text-[11px] text-slate-400 space-y-0.5">
-                              {plot.area_m2 != null && (
-                                <div>
-                                  {Math.round(plot.area_m2).toLocaleString('th-TH')} ตร.ม.
-                                </div>
-                              )}
-                              {plot.updated_ms && (
-                                <div>อัปเดต: {formatThaiDate(plot.updated_ms)}</div>
-                              )}
+                      <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => exportEGDatasetCSV(dataset)}
+                          className="py-1.5 px-2 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/45 text-emerald-100 border border-emerald-400/30 text-[11px] font-semibold cursor-pointer"
+                        >
+                          📊 ส่งออกตาราง CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={downloadGeoJSON}
+                          className="py-1.5 px-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-[11px] font-semibold cursor-pointer"
+                        >
+                          💾 บันทึก GeoJSON
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Plot Items */}
+                    {dataset.plots.map((plot) => {
+                      const isSelected = plot.plot_id === selectedPlotId;
+                      const ownerName = [plot.owner_first, plot.owner_last]
+                        .filter(Boolean)
+                        .join(' ');
+                      return (
+                        <div
+                          key={plot.plot_id}
+                          onClick={() => handleSelectPlot(plot)}
+                          className={`rounded-xl border p-2.5 cursor-pointer transition ${
+                            isSelected
+                              ? 'bg-[#102e20] border-[#d8a359]/70'
+                              : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-3 h-3 rounded-sm shrink-0 border border-white/40"
+                                style={{ backgroundColor: plot.color }}
+                              />
+                              <span className="font-bold text-sm text-white truncate">
+                                {plot.name}
+                              </span>
                             </div>
+                            {plot.photo_count > 0 && (
+                              <span className="text-[11px] text-[#e5b775] font-mono shrink-0">
+                                📷 {plot.photo_count}
+                              </span>
+                            )}
+                          </div>
 
-                            {plot.photos.length > 0 && (
-                              <div className="grid grid-cols-4 gap-1.5">
-                                {plot.photos.map((ph, idx) => (
-                                  <button
-                                    key={ph.photo_id}
-                                    type="button"
-                                    onClick={(ev) => {
-                                      ev.stopPropagation();
-                                      openDockedPhoto(plot.photos, idx);
-                                    }}
-                                    className="rounded overflow-hidden border border-white/15 hover:border-amber-400 bg-black aspect-[3/4] cursor-pointer"
-                                    title={ph.local_time || `ภาพที่ ${idx + 1}`}
-                                  >
-                                    {ph.imageUrl ? (
-                                      <img
-                                        src={ph.imageUrl}
-                                        alt={ph.photo_id}
-                                        className="w-full h-full object-cover"
-                                      />
-                                    ) : (
-                                      <span className="text-xs text-slate-400">📷</span>
-                                    )}
-                                  </button>
-                                ))}
+                          <div className="mt-1 text-xs text-slate-300 space-y-0.5">
+                            {ownerName && <div>ผู้ดูแล: {ownerName}</div>}
+                            <div>พื้นที่: {formatAreaRai(plot.area_rai)}</div>
+                            {plot.damage != null && plot.damage > 0 && (
+                              <div className="text-rose-300 font-semibold">
+                                ความเสียหาย: {plot.damage} {plot.damage_unit || 'ไร่'}
                               </div>
                             )}
                           </div>
-                        )}
+
+                          {isSelected && (
+                            <div className="mt-2 pt-2 border-t border-white/10 space-y-2">
+                              <div className="text-[11px] text-slate-400 font-mono space-y-0.5">
+                                <div>ID: {plot.plot_id}</div>
+                                {plot.area_m2 != null && (
+                                  <div>
+                                    {Math.round(plot.area_m2).toLocaleString('th-TH')} ตร.ม.
+                                  </div>
+                                )}
+                              </div>
+
+                              {plot.photos.length > 0 && (
+                                <div className="grid grid-cols-4 gap-1.5">
+                                  {plot.photos.map((ph, idx) => (
+                                    <button
+                                      key={ph.photo_id}
+                                      type="button"
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        openDockedPhoto(plot.photos, idx);
+                                      }}
+                                      className="rounded overflow-hidden border border-white/20 hover:border-[#d8a359] bg-black aspect-[3/4] cursor-pointer"
+                                      title="คลิกเพื่อเปิดดูใบรายงานในแท็บใบรายงาน"
+                                    >
+                                      {ph.imageUrl ? (
+                                        <img
+                                          src={ph.imageUrl}
+                                          alt={ph.photo_id}
+                                          className="w-full h-full object-cover"
+                                        />
+                                      ) : (
+                                        <span className="text-xs text-slate-400">📷</span>
+                                      )}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  /* Empty State with 1-Click Demo Loader */
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-dashed border-[#d8a359]/40 bg-[#0d261a] p-4 text-center space-y-2.5">
+                      <div className="text-xs font-semibold text-[#e5b775]">
+                        นำเข้าชุดข้อมูลภาคสนาม Elephant Guard V05
                       </div>
-                    );
-                  })
-                ) : activePhoto ? (
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        ลากไฟล์ <span className="font-mono text-white">EG-DATA-*.zip</span>,{' '}
+                        <span className="font-mono text-white">data.json</span> หรือ{' '}
+                        <span className="font-mono text-white">.geojson</span> มาวางบนหน้านี้เพื่อแสดงผังแปลงและใบรายงานภาพถ่าย
+                      </p>
+                      <button
+                        type="button"
+                        id="load-demo-dataset-btn"
+                        onClick={handleLoadDemoDataset}
+                        className="w-full py-2 px-3 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/45 text-emerald-100 border border-emerald-400/40 text-xs font-semibold transition cursor-pointer"
+                      >
+                        ✨ ทดลองโหลดข้อมูลแปลงสาธิต (1 คลิก)
+                      </button>
+                    </div>
+
+                    <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5 space-y-2 text-xs">
+                      <div className="font-semibold text-white">
+                        โหมดสาธิตระบบเตือนภัยเสาเชือก (Live Demo)
+                      </div>
+                      <p className="text-slate-400 leading-relaxed">
+                        จำลองเหตุการณ์เมื่อช้างป่าเดินผ่านแนวเสาเชือก Zone B เพื่อดูการทำงานของโหนดและแม่ข่าย EG-02 บนแผนที่ 3 มิติ
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerAlertDemo('node-03')}
+                        className="w-full py-2 px-3 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-400/35 font-semibold cursor-pointer transition"
+                      >
+                        🚨 จำลองสัญญาณเตือนภัย Node 03
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* TAB 2: DOCKED PHOTO / A4 REPORT INSPECTOR */}
+            {activeTab === 'photos' && (
+              <>
+                {activePhoto ? (
                   <div className="space-y-2.5">
-                    {/* Docked Photo Preview (no floating modal over map) */}
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-emerald-300 truncate">
-                        {activePhoto.plotName || 'ภาพถ่ายภาคสนาม'} ({activePhotoIndex + 1}/
+                      <span className="font-semibold text-[#e5b775] truncate">
+                        {activePhoto.plotName || 'ใบรายงานภาคสนาม'} ({activePhotoIndex + 1}/
                         {displayedPhotos.length})
                       </span>
                       {displayedPhotos.length > 1 && (
@@ -997,18 +1253,18 @@ const OrbitMap: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="rounded-lg overflow-hidden bg-black border border-white/10">
+                    <div className="rounded-xl overflow-hidden bg-black border border-white/15">
                       {activePhoto.imageUrl ? (
                         <a
                           href={activePhoto.imageUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          title="คลิกเพื่อเปิดภาพขนาดเต็มในแท็บใหม่"
+                          title="คลิกเพื่อเปิดเอกสารขนาดเต็มในแท็บใหม่"
                         >
                           <img
                             src={activePhoto.imageUrl}
                             alt={activePhoto.photo_id}
-                            className="w-full max-h-[42vh] object-contain"
+                            className="w-full max-h-[42vh] object-contain bg-white"
                           />
                         </a>
                       ) : (
@@ -1018,32 +1274,32 @@ const OrbitMap: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="bg-white/[0.03] border border-white/10 rounded-lg p-2.5 text-xs text-slate-300 space-y-1">
+                    <div className="bg-white/[0.03] border border-white/10 rounded-xl p-2.5 text-xs text-slate-300 space-y-1">
                       <div>
-                        <span className="text-slate-400">เวลา: </span>
+                        <span className="text-slate-400">เวลาบันทึก: </span>
                         {activePhoto.local_time || formatThaiDate(activePhoto.captured_ms)}
                       </div>
                       <div>
-                        <span className="text-slate-400">เจ้าหน้าที่: </span>
+                        <span className="text-slate-400">ผู้บันทึก: </span>
                         {activePhoto.officer || '-'}
                         {activePhoto.remote_id != null ? ` (#${activePhoto.remote_id})` : ''}
                       </div>
-                      <div>
-                        <span className="text-slate-400">พิกัด: </span>
+                      <div className="font-mono text-[11px]">
+                        <span className="text-slate-400 font-sans">พิกัด: </span>
                         {activePhoto.lat.toFixed(6)}, {activePhoto.lon.toFixed(6)}
                         {activePhoto.accuracy_m != null
                           ? ` (±${activePhoto.accuracy_m.toFixed(1)} ม.)`
                           : ''}
                       </div>
                       <div>
-                        <span className="text-slate-400">ตำแหน่ง: </span>
+                        <span className="text-slate-400">การตรวจสอบขอบเขต: </span>
                         {activePhoto.position === 'inside'
-                          ? 'ภายในแปลง'
+                          ? '✓ อยู่ภายในเขตแปลง'
                           : activePhoto.position === 'outside'
-                          ? 'ภายนอกแปลง'
+                          ? 'ภายนอกเขตแปลง'
                           : activePhoto.position || '-'}
                         {activePhoto.edge_distance_m != null
-                          ? ` • ห่างขอบ ${activePhoto.edge_distance_m.toFixed(1)} ม.`
+                          ? ` (ห่างขอบ ${activePhoto.edge_distance_m.toFixed(1)} ม.)`
                           : ''}
                       </div>
                     </div>
@@ -1056,108 +1312,209 @@ const OrbitMap: React.FC = () => {
                           rel="noopener noreferrer"
                           className="flex-1 text-center py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-white"
                         >
-                          เปิดภาพเต็ม
+                          เปิดขนาดเต็ม
                         </a>
                         <a
                           href={activePhoto.imageUrl}
                           download={`${activePhoto.photo_id}.jpg`}
-                          className="flex-1 text-center py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                          className="flex-1 text-center py-1.5 rounded-lg eg-btn-brass text-xs font-bold"
                         >
-                          ⬇ บันทึกภาพ
+                          ⬇ บันทึกใบรายงาน
                         </a>
-                      </div>
-                    )}
-
-                    {/* All photos strip */}
-                    {displayedPhotos.length > 1 && (
-                      <div className="grid grid-cols-4 gap-1.5 pt-1">
-                        {displayedPhotos.map((ph, idx) => (
-                          <button
-                            key={ph.photo_id}
-                            type="button"
-                            onClick={() => openDockedPhoto(displayedPhotos, idx)}
-                            className={`rounded overflow-hidden border aspect-[3/4] bg-black cursor-pointer ${
-                              idx === activePhotoIndex
-                                ? 'border-amber-400 ring-1 ring-amber-400'
-                                : 'border-white/15 opacity-75 hover:opacity-100'
-                            }`}
-                          >
-                            {ph.imageUrl && (
-                              <img
-                                src={ph.imageUrl}
-                                alt={ph.photo_id}
-                                className="w-full h-full object-cover"
-                              />
-                            )}
-                          </button>
-                        ))}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="text-xs text-slate-400 text-center py-6">
-                    ไม่มีภาพถ่ายในชุดข้อมูลนี้
+                  <div className="text-center py-8 space-y-3 text-xs text-slate-400">
+                    <p>ยังไม่มีใบรายงานภาพถ่ายที่นำเข้า</p>
+                    <button
+                      type="button"
+                      onClick={handleLoadDemoDataset}
+                      className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-semibold cursor-pointer"
+                    >
+                      โหลดตัวอย่างใบรายงานสาธิต
+                    </button>
                   </div>
                 )}
-              </div>
-            </>
-          ) : (
-            <div className="flex-1 overflow-y-auto p-3.5 text-xs text-slate-300 space-y-3">
-              <div className="rounded-lg border border-dashed border-emerald-400/30 bg-emerald-950/30 p-3.5 text-center space-y-1">
-                <div className="text-emerald-300 font-semibold">ลากไฟล์มาวางบนหน้านี้ได้เลย</div>
-                <div className="text-slate-400">
-                  รองรับ <span className="text-slate-200">EG-DATA-*.zip</span>,{' '}
-                  <span className="text-slate-200">data.json</span>,{' '}
-                  <span className="text-slate-200">.geojson</span> และ{' '}
-                  <span className="text-slate-200">.txt</span>
-                </div>
-              </div>
+              </>
+            )}
 
-              <div className="space-y-1.5 text-slate-400">
-                <div className="font-semibold text-slate-200">เลเยอร์พื้นฐาน</div>
-                <div className="flex flex-wrap gap-1.5">
-                  <LayerChip
-                    label="ขอบเขตพื้นที่เดิม"
-                    checked={showBaseArea}
-                    onToggle={() => setShowBaseArea((v) => !v)}
-                  />
+            {/* TAB 3: PERIMETER SENSOR NODES & LIVE ALERT SIMULATION */}
+            {activeTab === 'sensors' && (
+              <div className="space-y-3 text-xs">
+                {alertNode ? (
+                  <div className="rounded-xl bg-rose-950/80 border border-rose-400/50 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-rose-200">
+                        🚨 แจ้งเตือนจำลอง: {alertNode.code} ({alertNode.zone})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAlertNodeId(null)}
+                        className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[11px] cursor-pointer"
+                      >
+                        รีเซ็ตปกติ
+                      </button>
+                    </div>
+                    <div className="text-rose-100">{alertNode.name}</div>
+                    <div className="rounded-lg bg-black/45 p-2 font-mono text-[11px] text-emerald-300 space-y-1">
+                      <div>&gt; Alert! {alertNode.code} triggered with RSSI {alertNode.rssi}.</div>
+                      <div>&gt; EG-02 Master Siren: ACTIVE</div>
+                      <div>&gt; SMS Dispatched to Patrol Team Moo 18</div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-emerald-950/40 border border-emerald-400/25 p-3 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-emerald-200">สถานะแนวเสาเชือก: ปกติ</div>
+                      <div className="text-[11px] text-slate-400">
+                        คลิกเลือกโหนดด้านล่างเพื่อจำลองเหตุช้างผ่านแนวเชือก
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleTriggerAlertDemo('node-03')}
+                      className="px-2.5 py-1.5 rounded-lg bg-rose-600/30 hover:bg-rose-600/45 text-rose-200 border border-rose-400/40 font-semibold shrink-0 cursor-pointer"
+                    >
+                      ทดสอบเตือนภัย
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {PERIMETER_SENSOR_NODES.map((node) => {
+                    const isTriggered = node.id === alertNodeId;
+                    return (
+                      <div
+                        key={node.id}
+                        onClick={() => {
+                          mapRef.current?.flyTo({
+                            center: [node.lng, node.lat],
+                            zoom: 15.2,
+                            duration: 700,
+                          });
+                        }}
+                        className={`rounded-xl border p-2.5 cursor-pointer transition ${
+                          isTriggered
+                            ? 'bg-rose-950/60 border-rose-400'
+                            : node.isServer
+                            ? 'bg-[#132f21] border-[#d8a359]/50'
+                            : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-white">
+                            {node.code} • <span className="text-[#e5b775]">{node.zone}</span>
+                          </span>
+                          {!node.isServer && (
+                            <button
+                              type="button"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                if (isTriggered) {
+                                  setAlertNodeId(null);
+                                } else {
+                                  handleTriggerAlertDemo(node.id);
+                                }
+                              }}
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                                isTriggered
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-rose-500/20 hover:bg-rose-500/35 text-rose-200'
+                              }`}
+                            >
+                              {isTriggered ? 'ยกเลิกเตือน' : 'จำลองทริกเกอร์'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="text-slate-300 mt-0.5">{node.name}</div>
+                        <div className="mt-1 flex items-center gap-3 font-mono text-[11px] text-slate-400">
+                          <span>Batt: {node.batteryV}V</span>
+                          {!node.isServer && <span>RSSI: {node.rssi} dBm</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </aside>
       ) : (
-        /* Slim Docked Expand Strip (still docked, never floating over map) */
-        <div className="shrink-0 bg-[#071810] border-b lg:border-b-0 lg:border-r border-emerald-400/15 flex lg:flex-col items-center justify-between lg:justify-start gap-2 p-1.5">
+        /* Slim Docked Rail when Collapsed */
+        <div className="shrink-0 bg-[#071810] border-b lg:border-b-0 lg:border-r border-white/10 flex lg:flex-col items-center justify-between lg:justify-start gap-2 p-1.5">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
-            title="ขยายแถบข้อมูล"
-            className="p-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-xs font-bold cursor-pointer"
+            title="ขยายแผงควบคุม"
+            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-[#e5b775] text-xs font-bold cursor-pointer"
           >
             ▶
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            title="นำเข้าข้อมูล (.zip / .geojson)"
-            className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-emerald-300 text-sm cursor-pointer"
+            title="นำเข้าข้อมูล EG-DATA (.zip)"
+            className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-[#e5b775] text-sm cursor-pointer"
           >
             📂
           </button>
         </div>
       )}
 
-      {/* Map Canvas (100% unobstructed, fills remaining space) */}
-      <div className="relative flex-1 min-w-0 min-h-0 h-full">
-        <div ref={mapContainer} className="w-full h-full" />
-
-        {isDragging && (
-          <div className="absolute inset-0 z-30 bg-emerald-950/85 border-4 border-dashed border-emerald-400 flex flex-col items-center justify-center text-white pointer-events-none">
-            <div className="text-3xl mb-1">📦</div>
-            <div className="text-lg font-bold">วางไฟล์ EG-DATA ที่นี่เพื่อนำเข้า</div>
+      {/* RIGHT WORKSPACE: DOCKED TOP TELEMETRY BAR + UNOBSTRUCTED MAP CANVAS */}
+      <div className="flex-1 min-w-0 min-h-0 h-full flex flex-col">
+        {/* Slim Docked Top Bar (never floats over map!) */}
+        <div className="shrink-0 px-3 py-1.5 bg-[#081b12] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+                alertNode ? 'bg-red-500' : 'bg-emerald-400'
+              }`}
+            />
+            {alertNode ? (
+              <span className="font-semibold text-rose-300 truncate">
+                แจ้งเตือนจำลอง: {alertNode.code} ({alertNode.name}) • ส่งสัญญาณไป EG-02 แล้ว
+              </span>
+            ) : (
+              <span className="text-slate-300 truncate">
+                <strong className="text-white">ศูนย์ต้นแบบบ้านเขาไม้นวล</strong> • แม่ข่าย EG-02 &amp; โหนดเสาเชือก 5 จุด
+              </span>
+            )}
           </div>
-        )}
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggle3DMode}
+              className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 font-mono text-[11px] cursor-pointer"
+            >
+              {is3DView ? 'มุมมอง: 3D ภูมิประเทศ' : 'มุมมอง: 2D แผนที่'}
+            </button>
+            <button
+              type="button"
+              onClick={resetToHQ}
+              className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-[11px] cursor-pointer"
+            >
+              ศูนย์เขาไม้นวล
+            </button>
+            <span className="hidden sm:inline-block px-2 py-1 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/25 text-[11px]">
+              ประมวลผลในเครื่อง 100%
+            </span>
+          </div>
+        </div>
+
+        {/* Map Canvas */}
+        <div className="relative flex-1 min-w-0 min-h-0">
+          <div ref={mapContainer} className="w-full h-full" />
+
+          {isDragging && (
+            <div className="absolute inset-0 z-30 bg-emerald-950/85 border-4 border-dashed border-[#d8a359] flex flex-col items-center justify-center text-white pointer-events-none">
+              <div className="text-3xl mb-1">📦</div>
+              <div className="text-lg font-bold">วางไฟล์ EG-DATA (.zip / .geojson) เพื่อแสดงผล</div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -2,21 +2,24 @@
 
 @layer base {
   :root {
-    --eg-forest-950: #071911;
-    --eg-forest-900: #0c261a;
-    --eg-forest-800: #133927;
-    --eg-forest-700: #1a4d34;
-    --eg-forest-600: #226644;
-    --eg-emerald-accent: #10b981;
-    --eg-amber-warm: #f59e0b;
-    --eg-cream: #f8faf8;
+    --eg-forest-950: #07160f;
+    --eg-forest-900: #0b2217;
+    --eg-forest-850: #102e20;
+    --eg-forest-800: #163d2b;
+    --eg-brass-500: #d8a359;
+    --eg-brass-400: #e5b775;
+    --eg-brass-600: #b88238;
+    --eg-stone-50: #f7f6f1;
+    --eg-stone-100: #eeece4;
+    --eg-stone-200: #dfdCD0;
+    --eg-signal-green: #16a34a;
   }
 
   html {
     scroll-behavior: smooth;
     font-family: "Noto Sans Thai", system-ui, -apple-system, sans-serif;
     background-color: var(--eg-forest-950);
-    color: #f1f5f2;
+    color: #f3f5f3;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -26,26 +29,50 @@
   h3,
   h4 {
     font-family: "Prompt", "Noto Sans Thai", system-ui, sans-serif;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
+  }
+
+  code,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   }
 }
 
 .eg-page-bg {
   background: radial-gradient(
-      ellipse 90% 55% at 50% 0%,
-      rgba(34, 102, 68, 0.45),
+      ellipse 85% 45% at 50% -5%,
+      rgba(24, 71, 48, 0.55),
       transparent 70%
     ),
-    linear-gradient(180deg, #0d2b1d 0%, #103222 45%, #091d14 100%);
+    linear-gradient(180deg, #091d14 0%, #0b2217 50%, #07160f 100%);
 }
 
 .eg-surface-dark {
-  background: linear-gradient(180deg, rgba(10, 32, 22, 0.96) 0%, rgba(7, 24, 16, 0.98) 100%);
-  border: 1px solid rgba(167, 243, 208, 0.12);
+  background: linear-gradient(180deg, #0c2419 0%, #081911 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 20px 45px -20px rgba(0, 0, 0, 0.65);
 }
 
-.eg-card-light {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.35);
+.eg-surface-stone {
+  background-color: #f7f6f1;
+  color: #15221b;
+  border: 1px solid rgba(15, 35, 24, 0.08);
+  box-shadow: 0 18px 40px -18px rgba(4, 15, 10, 0.45);
+}
+
+.eg-card-stone {
+  background-color: #ffffff;
+  color: #15221b;
+  border: 1px solid rgba(15, 35, 24, 0.09);
+  box-shadow: 0 8px 24px -10px rgba(7, 22, 15, 0.12);
+}
+
+.eg-btn-brass {
+  background-color: #d8a359;
+  color: #091911;
+  transition: background-color 180ms ease, transform 180ms ease;
+}
+
+.eg-btn-brass:hover {
+  background-color: #e6b773;
 }
