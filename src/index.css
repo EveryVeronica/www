@@ -1,2 +1,51 @@
 @import "tailwindcss";
 
+@layer base {
+  :root {
+    --eg-forest-950: #071911;
+    --eg-forest-900: #0c261a;
+    --eg-forest-800: #133927;
+    --eg-forest-700: #1a4d34;
+    --eg-forest-600: #226644;
+    --eg-emerald-accent: #10b981;
+    --eg-amber-warm: #f59e0b;
+    --eg-cream: #f8faf8;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: "Noto Sans Thai", system-ui, -apple-system, sans-serif;
+    background-color: var(--eg-forest-950);
+    color: #f1f5f2;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Prompt", "Noto Sans Thai", system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+}
+
+.eg-page-bg {
+  background: radial-gradient(
+      ellipse 90% 55% at 50% 0%,
+      rgba(34, 102, 68, 0.45),
+      transparent 70%
+    ),
+    linear-gradient(180deg, #0d2b1d 0%, #103222 45%, #091d14 100%);
+}
+
+.eg-surface-dark {
+  background: linear-gradient(180deg, rgba(10, 32, 22, 0.96) 0%, rgba(7, 24, 16, 0.98) 100%);
+  border: 1px solid rgba(167, 243, 208, 0.12);
+}
+
+.eg-card-light {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.35);
+}

@@ -1,24 +1,14 @@
-import React from 'react'
-import MyBlog from './MyBlog'
-import ImageSlider from './ImageSlider'
+import React from 'react';
+import MyBlog from './MyBlog';
+import ImageSlider from './ImageSlider';
 
 function Home() {
   return (
-    <div className='text-blue-900 h-fit pt-4'>
-
-
-
+    <div className="space-y-8">
       <ImageSlider />
-
-
-  <MyBlog/>
-
-
-
-
-
+      <MyBlog />
     </div>
-  )
+  );
 }
 
-export default Home
+export default Home;
