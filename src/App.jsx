@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import About from './components/About';
 import Vision from './components/Vision';
@@ -9,33 +9,52 @@ import Home from './components/Home';
 import logo from './assets/images/logo.jpg';
 import './App.css';
 
-const App = () => {
+const AppShell = () => {
+  const { pathname } = useLocation();
+  const isMapPage = pathname === '/orbit-map';
+
   return (
-    <Router>
-      <div className="app flex flex-col min-h-screen eg-page-bg text-slate-100">
-        <Header />
+    <div
+      className={`app flex flex-col eg-page-bg text-slate-100 ${
+        isMapPage ? 'h-screen overflow-hidden' : 'min-h-screen'
+      }`}
+    >
+      <Header />
 
-        {/* Main Content Area */}
-        <main className="flex-1 w-full">
-          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/about" element={<About />} />
-              <Route path="/vision" element={<Vision />} />
-              <Route path="/community-role" element={<CommunityRole />} />
-              <Route path="/orbit-map" element={<OrbitMap />} />
-            </Routes>
-          </div>
+      {/* Main Content Area */}
+      {isMapPage ? (
+        <main className="flex-1 min-h-0 w-full flex">
+          <Routes>
+            <Route path="/orbit-map" element={<OrbitMap />} />
+          </Routes>
         </main>
-
-        <Footer />
-      </div>
-    </Router>
+      ) : (
+        <>
+          <main className="flex-1 w-full">
+            <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/about" element={<About />} />
+                <Route path="/vision" element={<Vision />} />
+                <Route path="/community-role" element={<CommunityRole />} />
+              </Routes>
+            </div>
+          </main>
+          <Footer />
+        </>
+      )}
+    </div>
   );
 };
 
+const App = () => (
+  <Router>
+    <AppShell />
+  </Router>
+);
+
 const Header = () => (
-  <header>
+  <header className="shrink-0">
     <Navbar />
   </header>
 );
